@@ -371,9 +371,17 @@ def routes(app, R, HTTPError, STATIC):
     locks: dict[int, asyncio.Lock] = {}
     tasks: set = set()
 
-    def admin_only(u):
-        if u.get("role") != "admin":
-            raise HTTPError(403, "صفحة النشر لحساب المدير حاليًا")
+    OWNERS = {x.strip().lower() for x in os.environ.get("PUBLISHING_OWNERS", "alharith89").split(",") if x.strip()}
+
+    def owner(u):
+        """المدير أو حساب المالك المسمّى: كلاهما يعمل على بيانات النشر الخاصة بحساب المدير (نفس الربط والملفات)."""
+        if u.get("role") == "admin":
+            return u
+        if str(u.get("username", "")).lower() in OWNERS:
+            a = db.one("SELECT id FROM users WHERE role='admin' AND disabled=0 ORDER BY id LIMIT 1")
+            if a:
+                return dict(u, id=a["id"])
+        raise HTTPError(403, "صفحة النشر لحساب المالك حاليًا")
 
     async def body_json(req, limit=60000):
         raw = await req.body()
@@ -439,7 +447,7 @@ def routes(app, R, HTTPError, STATIC):
                 "created_at": p["created_at"], "results": res}
 
     async def overview(req, u):
-        admin_only(u)
+        u = owner(u)
         tz = u.get("timezone") or "Asia/Riyadh"
         account = req.query_params.get("account", "")
         chans, st = channel_view(u, account)
@@ -448,7 +456,7 @@ def routes(app, R, HTTPError, STATIC):
                   "paused": app.is_paused(u["id"]), "posts": [post_view(p, tz) for p in posts]})
 
     async def upload_media(req, u):
-        admin_only(u)
+        u = owner(u)
         name = safe_name(req.query_params.get("name", "media"))
         if Path(name).suffix.lower() in BAD_EXT:
             raise HTTPError(400, "نوع الملف غير مسموح")
@@ -490,7 +498,7 @@ def routes(app, R, HTTPError, STATIC):
         return iso(dt)
 
     async def save_post(req, u):
-        admin_only(u)
+        u = owner(u)
         b = await body_json(req)
         text = b.get("body", "")
         if not isinstance(text, str) or len(text) > 20000:
@@ -577,7 +585,7 @@ def routes(app, R, HTTPError, STATIC):
         refresh_status(pid)
 
     async def publish(req, u):
-        admin_only(u)
+        u = owner(u)
         pid = req.path_params["id"]
         b = await body_json(req)
         p = db.one("SELECT * FROM pub_posts WHERE id=? AND user_id=?", (pid, u["id"]))
@@ -646,14 +654,14 @@ def routes(app, R, HTTPError, STATIC):
         return J({"ok": True, "post": post_view(p, tz)})
 
     async def get_post(req, u):
-        admin_only(u)
+        u = owner(u)
         p = db.one("SELECT * FROM pub_posts WHERE id=? AND user_id=?", (req.path_params["id"], u["id"]))
         if not p:
             raise HTTPError(404, "المنشور غير موجود")
         return J({"post": post_view(p, u.get("timezone") or "Asia/Riyadh")})
 
     async def mark_done(req, u):
-        admin_only(u)
+        u = owner(u)
         pid = req.path_params["id"]
         b = await body_json(req)
         ch = b.get("channel", "")
@@ -670,7 +678,7 @@ def routes(app, R, HTTPError, STATIC):
         return J({"ok": True, "post": post_view(p, u.get("timezone") or "Asia/Riyadh")})
 
     async def delete_post(req, u):
-        admin_only(u)
+        u = owner(u)
         pid = req.path_params["id"]
         p = db.one("SELECT status FROM pub_posts WHERE id=? AND user_id=?", (pid, u["id"]))
         if not p:
@@ -682,19 +690,19 @@ def routes(app, R, HTTPError, STATIC):
 
     # ——— ربط يوتيوب
     async def yt_start(req, u):
-        admin_only(u)
+        u = owner(u)
         if not yt.client() or Fernet2.get() is None:
             raise HTTPError(404, "ربط يوتيوب غير مُعدّ على هذا الخادم بعد")
         account = (req.query_params.get("account") or "سدان ai")[:60]
         return J({"url": yt.start_url(u["id"], account, redirect_uri(req)), "redirect_uri": redirect_uri(req)})
 
     async def yt_unlink(req, u):
-        admin_only(u)
+        u = owner(u)
         yt.unlink(u["id"])
         return J({"ok": True})
 
     async def yt_config(req, u):
-        admin_only(u)
+        u = owner(u)
         b = await body_json(req, 4000)
         cid, sec = b.get("client_id", ""), b.get("client_secret", "")
         red = b.get("redirect_uri", "")

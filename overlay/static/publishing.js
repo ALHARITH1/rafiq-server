@@ -5,6 +5,20 @@
   if (I18N.en) I18N.en.publishing = 'Publishing';
   ICONS.publishing = 'M2.01 21 23 12 2.01 3 2 10l15 2-15 2z';
   ADMIN_NAV.unshift(['publishing', 'publishing']);
+  // حساب مالك غير مدير: يظهر له البند إذا سمح الخادم له (يُفحص بعد تسجيل الدخول).
+  (function () {
+    let tries = 0;
+    const probe = async () => {
+      if (typeof state === 'undefined' || !state.me) return false;
+      if (state.me.role === 'admin') return true;
+      try {
+        const r = await fetch('/api/publishing', { credentials: 'same-origin' });
+        if (r.ok) { if (!NAV.some((x) => x[0] === 'publishing')) { NAV.push(['publishing', 'publishing']); render(); } return true; }
+      } catch (e) { /* ignore */ }
+      return false;
+    };
+    const t = setInterval(async () => { tries++; if (await probe() || tries > 120) clearInterval(t); }, 5000);
+  })();
 
   const css = document.createElement('style');
   css.textContent = `
@@ -118,7 +132,7 @@
             await refreshChannels(); draw();
           }
         } catch (e) { stopPoll(); }
-      }, 3000);
+      }, 5000);
     };
 
     const doPublish = async () => {
