@@ -16,7 +16,7 @@ SRV_PID=$!
 shutdown() {
   echo "[entrypoint] stopping: pushing final backup..."
   if [ -n "$RESTORE_TOKEN" ] && [ -n "$BACKUP_PASSPHRASE" ]; then
-    python /usr/local/bin/rafiq_backup.py push || true
+    python /usr/local/bin/rafiq_backup.py push || echo "[entrypoint][ALERT] FINAL BACKUP PUSH FAILED - rolling backup may be stale"
   fi
   kill -TERM "$SRV_PID" 2>/dev/null || true
   wait "$SRV_PID" 2>/dev/null || true
